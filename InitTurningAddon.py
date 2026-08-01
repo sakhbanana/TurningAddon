@@ -22,8 +22,9 @@
 # *                                                                         *
 # ***************************************************************************
 
+import FreeCAD
 import FreeCADGui
-from PySide import QtGui
+from PySide import QtCore, QtGui
 
 # import all turning operations
 from PathTurnScripts import PathTurnFaceGui  # noqa: F401
@@ -42,7 +43,7 @@ def getIcon(iconName):
     return os.path.join(iconPath, iconName)
 
 
-def updateMenu(workbench):
+def _buildMenu(workbench):
     if workbench == 'CAMWorkbench':
 
         print('FreeCAD Turning Addon loaded:', workbench)
@@ -53,32 +54,49 @@ def updateMenu(workbench):
         # Find the main path menu
         CAMMenu = mw.findChild(QtGui.QMenu, "&CAM")
 
-        for menu in CAMMenu.actions():
-            if menu.text() == "Turning Addon":
-                # create a new addon menu
-                addonMenu = menu.menu()
+        # the menu bar is rebuilt asynchronously when a workbench is
+        # activated, so it may not exist yet when the signal arrives
+        if CAMMenu is None:
+            return False
+
+        # look the menu up by object name: FreeCAD wipes the title when it
+        # retranslates the menu bar, so matching on the text is unreliable
+        for action in CAMMenu.actions():
+            if action.menu() is not None and \
+                    action.menu().objectName() == "Turning_Addons":
+                addonMenu = action.menu()
                 break
 
         if addonMenu is None:
-            addonMenu = QtGui.QMenu("Turning Addon")
+            # parent the menu to the CAM menu, an unparented QMenu can be
+            # garbage collected while it is still on screen
+            addonMenu = QtGui.QMenu("Turning Addon", CAMMenu)
             addonMenu.setObjectName("Turning_Addons")
             addonMenu.setIcon(QtGui.QPixmap(getIcon('CAM-TurningAddon.svg')))
 
-            # Find the dressup menu entry
+            # insert in front of the dressup menu when it is there,
+            # otherwise just append to the end of the CAM menu
             dressupMenu = mw.findChild(QtGui.QMenu, "Path Dressup")
 
-            CAMMenu.insertMenu(dressupMenu.menuAction(), addonMenu)
+            if dressupMenu is not None:
+                CAMMenu.insertMenu(dressupMenu.menuAction(), addonMenu)
+            else:
+                CAMMenu.addMenu(addonMenu)
+
+        # reapply the title, it is lost on every retranslation
+        addonMenu.setTitle("Turning Addon")
 
         # list of commands to add to the menu, add new commands here:
         commands = ['TurnFace', 'TurnProfile', 'TurnPartoff', 'TurnRough', 'TurnToolHelper']
 
-        # load the commands to the FreeCAD Menu
+        # rebuild from scratch, otherwise the entries pile up each time
+        # the CAM workbench is activated
+        addonMenu.clear()
+
         for command in commands:
-            print('Loading Command: ', command)
-            # create an action for this addon
-            action = createAction(addonMenu, command)
-            # append this addon to addon menu
-            addonMenu.addAction(action)
+            addonMenu.addAction(createAction(addonMenu, command))
+
+    return True
 
 
 def createAction(menu, actionName):
@@ -94,6 +112,23 @@ def createAction(menu, actionName):
     action.triggered.connect(lambda: FreeCADGui.runCommand(command, 0))
 
     return action
+
+
+def updateMenu(workbench, attempt=0):
+    """Build the addon menu once the CAM menu bar is available."""
+
+    if workbench != 'CAMWorkbench':
+        return
+
+    if _buildMenu(workbench):
+        return
+
+    if attempt >= 20:
+        FreeCAD.Console.PrintWarning(
+            'Turning Addon: CAM menu not found, giving up\n')
+        return
+
+    QtCore.QTimer.singleShot(100, lambda: updateMenu(workbench, attempt + 1))
 
 
 FreeCADGui.getMainWindow().workbenchActivated.connect(updateMenu)
