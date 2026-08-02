@@ -1,0 +1,188 @@
+# -*- coding: utf-8 -*-
+
+# ***************************************************************************
+# *                                                                         *
+# *   Copyright (c) 2026 TurningAddon contributors                          *
+# *                                                                         *
+# *   This program is free software; you can redistribute it and/or modify  *
+# *   it under the terms of the GNU Lesser General Public License (LGPL)    *
+# *   as published by the Free Software Foundation; either version 2 of     *
+# *   the License, or (at your option) any later version.                   *
+# *   for detail see the LICENCE text file.                                 *
+# *                                                                         *
+# *   This program is distributed in the hope that it will be useful,       *
+# *   but WITHOUT ANY WARRANTY; without even the implied warranty of        *
+# *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the         *
+# *   GNU Library General Public License for more details.                  *
+# *                                                                         *
+# ***************************************************************************
+
+import FreeCAD
+import FreeCADGui
+import Path.Log as PathLog
+import Path.Op.Gui.Base as PathOpGui
+
+import PathTurnScripts.PathTurnThread as PathTurnThread
+import PathTurnScripts.PathTurnAddonHelpers as PathTurnHelpers
+
+from PySide import QtCore
+
+__title__ = "Path Turn Threading Gui"
+__url__ = "https://github.com/dubstar-04/TurningAddon"
+__doc__ = "Gui implementation for single point threading operations."
+
+LOGLEVEL = False
+
+if LOGLEVEL:
+    PathLog.setLevel(PathLog.Level.DEBUG, PathLog.thisModule())
+    PathLog.trackModule(PathLog.thisModule())
+else:
+    PathLog.setLevel(PathLog.Level.NOTICE, PathLog.thisModule())
+
+
+class TaskPanelOpPage(PathOpGui.TaskPanelPage):
+    """Page controller class for the threading operation."""
+
+    def initPage(self, obj):
+        self.updating = False  # pylint: disable=attribute-defined-outside-init
+
+    def getForm(self):
+        """getForm() ... return UI"""
+        threadUi = PathTurnHelpers.getResourcePath("PageOpTurnThreadEdit.ui")
+        return FreeCADGui.PySideUic.loadUi(threadUi)
+
+    def getFields(self, obj):
+        """getFields(obj) ... transfer values from the UI to the object."""
+        PathLog.track()
+
+        size = self.form.threadSize.currentText()
+        if obj.ThreadSize != size:
+            obj.ThreadSize = size
+
+        obj.Pitch = self.form.pitch.value()
+        obj.MajorDiameter = self.form.majorDiameter.value()
+        obj.Length = self.form.threadLength.value()
+        obj.CrestAllowance = self.form.crestAllowance.value()
+        obj.XClearance = self.form.xClearance.value()
+        obj.FirstPassDepth = self.form.firstPass.value()
+        obj.CompoundAngle = self.form.compoundAngle.value()
+        obj.SpringPasses = self.form.springPasses.value()
+
+        mode = self.form.infeedMode.currentText()
+        if obj.InfeedMode != mode:
+            obj.InfeedMode = mode
+
+        internal = self.form.internalThread.isChecked()
+        if obj.Internal != internal:
+            obj.Internal = internal
+
+        self.updateToolController(obj, self.form.toolController)
+        self.updateCoolant(obj, self.form.coolantController)
+
+    def setFields(self, obj):
+        """setFields(obj) ... transfer the object's values to the UI."""
+        PathLog.track()
+
+        self.updating = True
+
+        self.form.threadSize.blockSignals(True)
+        self.form.threadSize.clear()
+        self.form.threadSize.addItems(obj.getEnumerationsOfProperty("ThreadSize"))
+        index = self.form.threadSize.findText(obj.ThreadSize)
+        if index >= 0:
+            self.form.threadSize.setCurrentIndex(index)
+        self.form.threadSize.blockSignals(False)
+
+        self.form.infeedMode.blockSignals(True)
+        self.form.infeedMode.clear()
+        self.form.infeedMode.addItems(obj.getEnumerationsOfProperty("InfeedMode"))
+        index = self.form.infeedMode.findText(obj.InfeedMode)
+        if index >= 0:
+            self.form.infeedMode.setCurrentIndex(index)
+        self.form.infeedMode.blockSignals(False)
+
+        self.form.pitch.setValue(obj.Pitch.Value)
+        self.form.majorDiameter.setValue(obj.MajorDiameter.Value)
+        self.form.threadLength.setValue(obj.Length.Value)
+        self.form.crestAllowance.setValue(obj.CrestAllowance.Value)
+        self.form.xClearance.setValue(obj.XClearance.Value)
+        self.form.firstPass.setValue(obj.FirstPassDepth.Value)
+        self.form.compoundAngle.setValue(obj.CompoundAngle.Value)
+        self.form.springPasses.setValue(obj.SpringPasses)
+
+        self.form.internalThread.setCheckState(
+            QtCore.Qt.Checked if obj.Internal else QtCore.Qt.Unchecked
+        )
+
+        self.setupToolController(obj, self.form.toolController)
+        self.setupCoolant(obj, self.form.coolantController)
+
+        self.updateTableState(obj)
+        self.updateSummary(obj)
+
+        self.updating = False
+
+    def updateTableState(self, obj):
+        """updateTableState(obj) ... pitch and diameter are only free for Custom."""
+        custom = obj.ThreadSize == PathTurnThread.CUSTOM
+        self.form.pitch.setEnabled(custom)
+        self.form.majorDiameter.setEnabled(custom)
+        tip = (
+            ""
+            if custom
+            else FreeCAD.Qt.translate(
+                "TurnThread", "Taken from the thread table, select Custom to edit"
+            )
+        )
+        self.form.pitch.setToolTip(tip)
+        self.form.majorDiameter.setToolTip(tip)
+
+    def updateSummary(self, obj):
+        """updateSummary(obj) ... show the resulting diameters."""
+        try:
+            driveLine, crest, root, _i, k = obj.Proxy.threadGeometry(obj)
+        except Exception:  # noqa: BLE001 - the panel must never block on this
+            self.form.summary.setText("")
+            return
+
+        self.form.summary.setText(
+            "drive line ⌀%.3f    crest ⌀%.3f    root ⌀%.3f    depth %.3f"
+            % (driveLine, crest, root, k)
+        )
+
+    def getSignalsForUpdate(self, obj):
+        """getSignalsForUpdate(obj) ... signals that trigger a recompute."""
+        signals = []
+        signals.append(self.form.threadSize.currentIndexChanged)
+        signals.append(self.form.pitch.valueChanged)
+        signals.append(self.form.majorDiameter.valueChanged)
+        signals.append(self.form.threadLength.valueChanged)
+        signals.append(self.form.crestAllowance.valueChanged)
+        signals.append(self.form.xClearance.valueChanged)
+        signals.append(self.form.firstPass.valueChanged)
+        signals.append(self.form.infeedMode.currentIndexChanged)
+        signals.append(self.form.compoundAngle.valueChanged)
+        signals.append(self.form.springPasses.valueChanged)
+        signals.append(self.form.internalThread.stateChanged)
+        signals.append(self.form.toolController.currentIndexChanged)
+        signals.append(self.form.coolantController.currentIndexChanged)
+        return signals
+
+    def pageUpdateData(self, obj, prop):
+        if not self.updating and prop in ["ThreadSize", "Pitch", "MajorDiameter"]:
+            self.setFields(obj)
+
+
+Command = PathOpGui.SetupOperation(
+    "TurnThread",
+    PathTurnThread.Create,
+    TaskPanelOpPage,
+    "CAM-TurnThread",
+    QtCore.QT_TRANSLATE_NOOP("PathTurnThread", "Turn Thread"),
+    QtCore.QT_TRANSLATE_NOOP(
+        "PathTurnThread", "Creates a single point threading operation using the G76 cycle"
+    ),
+    PathTurnThread.SetupProperties,
+)
+
+FreeCAD.Console.PrintLog("Loading PathTurnThreadGui... done\n")

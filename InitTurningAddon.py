@@ -31,6 +31,7 @@ from PathTurnScripts import PathTurnFaceGui  # noqa: F401
 from PathTurnScripts import PathTurnPartoffGui  # noqa: F401
 from PathTurnScripts import PathTurnProfileGui  # noqa: F401
 from PathTurnScripts import PathTurnRoughGui  # noqa: F401
+from PathTurnScripts import PathTurnThreadGui  # noqa: F401
 from PathTurnScripts import PathTurnToolHelperGui  # noqa: F401
 import os
 import re
@@ -87,7 +88,8 @@ def _buildMenu(workbench):
         addonMenu.setTitle("Turning Addon")
 
         # list of commands to add to the menu, add new commands here:
-        commands = ['TurnFace', 'TurnProfile', 'TurnPartoff', 'TurnRough', 'TurnToolHelper']
+        commands = ['TurnFace', 'TurnRough', 'TurnProfile', 'TurnThread', 'TurnPartoff',
+                    'TurnToolHelper']
 
         # rebuild from scratch, otherwise the entries pile up each time
         # the CAM workbench is activated
