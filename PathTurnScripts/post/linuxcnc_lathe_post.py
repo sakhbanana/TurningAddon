@@ -83,6 +83,10 @@ parser.add_argument('--radius-mode', action='store_true',
                     help='emit X as radius with G8 instead of diameter with G7')
 parser.add_argument('--feed-per-rev', action='store_true',
                     help='G95: feed in mm/rev instead of mm/min (requires a spindle encoder)')
+parser.add_argument('--percent', action='store_true',
+                    help='wrap the program in %% delimiter lines')
+parser.add_argument('--m30', action='store_true',
+                    help='end the program with M30 (end and rewind) instead of M2')
 parser.add_argument('--z-offset', default='0',
                     help='value added to every Z on output, in output units. Use to move '
                          'the program origin, e.g. --z-offset=-60 to put Z0 on the free '
@@ -101,6 +105,8 @@ USE_TLO = True          # if true G43 will be output following tool changes
 DIAMETER_MODE = True    # if true X is doubled and G7 is emitted, else G8
 FEED_PER_REV = False    # if true G95 and F in mm/rev, else G94 and F in mm/min
 Z_OFFSET = 0.0          # added to every Z on output, in output units
+PERCENT = False         # if true the program is wrapped in % delimiter lines
+END_M30 = False         # if true the program ends with M30 instead of M2
 OUTPUT_DOUBLES = True   # if false duplicate axis values are suppressed
 COMMAND_SPACE = " "
 LINENR = 100            # line number starting value
@@ -139,7 +145,7 @@ def _preamble():
 
 
 def _postamble():
-    return "M05\nG18 G54 G90 G80 G40\nM2\n"
+    return "M05\nG18 G54 G90 G80 G40\n%s\n" % ("M30" if END_M30 else "M2")
 
 
 PREAMBLE = None    # None => use _preamble(); a string overrides it
@@ -163,6 +169,8 @@ def processArguments(argstring):
     global DIAMETER_MODE
     global FEED_PER_REV
     global Z_OFFSET
+    global PERCENT
+    global END_M30
     global OUTPUT_DOUBLES
 
     try:
@@ -190,6 +198,10 @@ def processArguments(argstring):
         if args.feed_per_rev:
             FEED_PER_REV = True
         Z_OFFSET = float(args.z_offset)
+        if args.percent:
+            PERCENT = True
+        if args.m30:
+            END_M30 = True
         if args.axis_modal:
             OUTPUT_DOUBLES = False
         # the explicit pre/postamble wins over the generated one
@@ -207,11 +219,13 @@ def export(objectslist, filename, argstring):
     global UNIT_FORMAT
     global UNIT_SPEED_FORMAT
     global CURRENT_RPM
+    global LINENR
 
     if not processArguments(argstring):
         return None
 
     CURRENT_RPM = 0.0
+    LINENR = 100  # restart numbering, otherwise a second export continues it
 
     for obj in objectslist:
         if not hasattr(obj, "Path"):
@@ -221,6 +235,10 @@ def export(objectslist, filename, argstring):
 
     print("postprocessing...")
     gcode = ""
+
+    # the % delimiters sit outside everything else, line numbers included
+    if PERCENT:
+        gcode += "%\n"
 
     # write header
     if OUTPUT_HEADER:
@@ -303,6 +321,9 @@ def export(objectslist, filename, argstring):
         gcode += linenumber() + "(begin postamble)\n"
     for line in (POSTAMBLE if POSTAMBLE is not None else _postamble()).splitlines(True):
         gcode += linenumber() + line
+
+    if PERCENT:
+        gcode += "%\n"
 
     if FreeCAD.GuiUp and SHOW_EDITOR:
         final = gcode
