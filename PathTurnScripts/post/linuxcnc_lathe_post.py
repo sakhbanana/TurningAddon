@@ -419,12 +419,14 @@ def parse(pathobj):
         currLocation.update(c.Parameters)
 
         # check for tool change
+        tlo_line = None
         if command == 'M6':
             out += linenumber() + "M5\n"
             for line in TOOL_CHANGE.splitlines(True):
                 out += linenumber() + line
             if USE_TLO:
-                outstring.append('\nG43 H' + str(int(c.Parameters['T'])))
+                # emitted on its own line after the tool change, see below
+                tlo_line = 'G43 H' + str(int(c.Parameters['T']))
 
         if command == "message":
             if OUTPUT_COMMENTS is False:
@@ -435,6 +437,9 @@ def parse(pathobj):
             if OUTPUT_LINE_NUMBERS:
                 outstring.insert(0, linenumber())
             out += COMMAND_SPACE.join(w for w in outstring if w) + "\n"
+
+        if tlo_line:
+            out += linenumber() + tlo_line + "\n"
 
     return out
 
