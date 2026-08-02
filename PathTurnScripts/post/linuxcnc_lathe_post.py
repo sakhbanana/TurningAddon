@@ -83,6 +83,11 @@ parser.add_argument('--radius-mode', action='store_true',
                     help='emit X as radius with G8 instead of diameter with G7')
 parser.add_argument('--feed-per-rev', action='store_true',
                     help='G95: feed in mm/rev instead of mm/min (requires a spindle encoder)')
+parser.add_argument('--z-offset', default='0',
+                    help='value added to every Z on output, in output units. Use to move '
+                         'the program origin, e.g. --z-offset=-60 to put Z0 on the free '
+                         'end when the model has it at Z60. Arc centre offsets (I/K) are '
+                         'incremental and are left alone.')
 
 TOOLTIP_ARGS = parser.format_help()
 
@@ -95,6 +100,7 @@ MODAL = False           # if true commands are suppressed if the same as previou
 USE_TLO = True          # if true G43 will be output following tool changes
 DIAMETER_MODE = True    # if true X is doubled and G7 is emitted, else G8
 FEED_PER_REV = False    # if true G95 and F in mm/rev, else G94 and F in mm/min
+Z_OFFSET = 0.0          # added to every Z on output, in output units
 OUTPUT_DOUBLES = True   # if false duplicate axis values are suppressed
 COMMAND_SPACE = " "
 LINENR = 100            # line number starting value
@@ -156,6 +162,7 @@ def processArguments(argstring):
     global USE_TLO
     global DIAMETER_MODE
     global FEED_PER_REV
+    global Z_OFFSET
     global OUTPUT_DOUBLES
 
     try:
@@ -182,6 +189,7 @@ def processArguments(argstring):
             DIAMETER_MODE = False
         if args.feed_per_rev:
             FEED_PER_REV = True
+        Z_OFFSET = float(args.z_offset)
         if args.axis_modal:
             OUTPUT_DOUBLES = False
         # the explicit pre/postamble wins over the generated one
@@ -226,6 +234,8 @@ def export(objectslist, filename, argstring):
     for line in (PREAMBLE if PREAMBLE is not None else _preamble()).splitlines(False):
         gcode += linenumber() + line + "\n"
     gcode += linenumber() + UNITS + "\n"
+    if OUTPUT_COMMENTS and Z_OFFSET:
+        gcode += linenumber() + "(Z offset applied: %+.3f %s)\n" % (Z_OFFSET, UNIT_FORMAT)
 
     for obj in objectslist:
 
@@ -397,8 +407,12 @@ def parse(pathobj):
                 value = float(pos.getValueAs(UNIT_FORMAT))
                 # LinuxCNC: with G7 the X word is a diameter, but arc centre
                 # offsets (I/J/K) stay radii, so only X is doubled here.
+                # I/K are incremental from the arc start, so the Z shift must
+                # not be applied to them either - only to the Z word itself.
                 if param == 'X' and DIAMETER_MODE:
                     value *= 2.0
+                elif param == 'Z':
+                    value += Z_OFFSET
                 outstring.append(param + format(value, precision_string))
 
         lastcommand = command
