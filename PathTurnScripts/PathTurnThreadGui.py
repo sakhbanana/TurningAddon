@@ -68,9 +68,16 @@ class TaskPanelOpPage(PathOpGui.TaskPanelPage):
         obj.CompoundAngle = self.form.compoundAngle.value()
         obj.SpringPasses = self.form.springPasses.value()
 
+        obj.ChamferLength = self.form.chamferLength.value()
+        obj.MaxAxialFeed = "{} mm/min".format(self.form.maxAxialFeed.value())
+
         mode = self.form.infeedMode.currentText()
         if obj.InfeedMode != mode:
             obj.InfeedMode = mode
+
+        exitMode = self.form.threadExit.currentText()
+        if obj.ThreadExit != exitMode:
+            obj.ThreadExit = exitMode
 
         internal = self.form.internalThread.isChecked()
         if obj.Internal != internal:
@@ -101,6 +108,14 @@ class TaskPanelOpPage(PathOpGui.TaskPanelPage):
             self.form.infeedMode.setCurrentIndex(index)
         self.form.infeedMode.blockSignals(False)
 
+        self.form.threadExit.blockSignals(True)
+        self.form.threadExit.clear()
+        self.form.threadExit.addItems(obj.getEnumerationsOfProperty("ThreadExit"))
+        index = self.form.threadExit.findText(obj.ThreadExit)
+        if index >= 0:
+            self.form.threadExit.setCurrentIndex(index)
+        self.form.threadExit.blockSignals(False)
+
         self.form.pitch.setValue(obj.Pitch.Value)
         self.form.majorDiameter.setValue(obj.MajorDiameter.Value)
         self.form.threadLength.setValue(obj.Length.Value)
@@ -109,6 +124,9 @@ class TaskPanelOpPage(PathOpGui.TaskPanelPage):
         self.form.firstPass.setValue(obj.FirstPassDepth.Value)
         self.form.compoundAngle.setValue(obj.CompoundAngle.Value)
         self.form.springPasses.setValue(obj.SpringPasses)
+        self.form.chamferLength.setValue(obj.ChamferLength.Value)
+        # the property is a velocity, stored in mm/s internally
+        self.form.maxAxialFeed.setValue(obj.MaxAxialFeed.Value * 60.0)
 
         self.form.internalThread.setCheckState(
             QtCore.Qt.Checked if obj.Internal else QtCore.Qt.Unchecked
@@ -145,10 +163,22 @@ class TaskPanelOpPage(PathOpGui.TaskPanelPage):
             self.form.summary.setText("")
             return
 
-        self.form.summary.setText(
-            "drive line ⌀%.3f    crest ⌀%.3f    root ⌀%.3f    depth %.3f"
-            % (driveLine, crest, root, k)
+        text = "drive line ⌀%.3f    crest ⌀%.3f    root ⌀%.3f    depth %.3f" % (
+            driveLine,
+            crest,
+            root,
+            k,
         )
+
+        maxFeed = obj.MaxAxialFeed.Value
+        pitch = obj.Pitch.Value
+        if maxFeed > 0 and pitch > 0:
+            maxSpeed = maxFeed * 60.0 / pitch
+            needed = obj.ToolController.SpindleSpeed * pitch if obj.ToolController else 0.0
+            warn = "  ← over the axis limit" if needed > maxFeed * 60.0 else ""
+            text += "\nspindle at most %.0f rev/min for this pitch%s" % (maxSpeed, warn)
+
+        self.form.summary.setText(text)
 
     def getSignalsForUpdate(self, obj):
         """getSignalsForUpdate(obj) ... signals that trigger a recompute."""
@@ -163,6 +193,9 @@ class TaskPanelOpPage(PathOpGui.TaskPanelPage):
         signals.append(self.form.infeedMode.currentIndexChanged)
         signals.append(self.form.compoundAngle.valueChanged)
         signals.append(self.form.springPasses.valueChanged)
+        signals.append(self.form.threadExit.currentIndexChanged)
+        signals.append(self.form.chamferLength.valueChanged)
+        signals.append(self.form.maxAxialFeed.valueChanged)
         signals.append(self.form.internalThread.stateChanged)
         signals.append(self.form.toolController.currentIndexChanged)
         signals.append(self.form.coolantController.currentIndexChanged)

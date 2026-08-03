@@ -79,6 +79,10 @@ INTERNAL_MINOR_FACTOR = 1.082532
 
 INFEED_MODES = ["Constant Area", "Constant Depth"]
 
+# G76 L word: where the cycle tapers the thread away at full depth
+EXIT_MODES = ["Auto", "Into Groove", "Taper In", "Taper Out", "Taper Both"]
+EXIT_L = {"Into Groove": 0, "Taper In": 1, "Taper Out": 2, "Taper Both": 3}
+
 
 def threadSizeNames():
     """threadSizeNames() ... enumeration values for the ThreadSize property."""
@@ -177,6 +181,33 @@ class ObjectTurnThread(PathOp.ObjectOp):
             "Thread",
             translate("TurnThread", "Number of spring passes at full depth (G76 H)"),
         )
+        obj.addProperty(
+            "App::PropertyEnumeration",
+            "ThreadExit",
+            "Thread",
+            translate(
+                "TurnThread",
+                "How the cycle leaves the thread (G76 L). Auto looks for a relief groove",
+            ),
+        )
+        obj.ThreadExit = EXIT_MODES
+
+        obj.addProperty(
+            "App::PropertyLength",
+            "ChamferLength",
+            "Thread",
+            translate("TurnThread", "Length of the tapered exit (G76 E). Zero uses the pitch"),
+        )
+        obj.addProperty(
+            "App::PropertySpeed",
+            "MaxAxialFeed",
+            "Thread",
+            translate(
+                "TurnThread",
+                "Maximum feed the Z axis can hold, from the machine configuration."
+                " Zero disables the check",
+            ),
+        )
 
         # computed, shown for verification
         obj.addProperty(
@@ -197,7 +228,21 @@ class ObjectTurnThread(PathOp.ObjectOp):
             "Thread Result",
             translate("TurnThread", "Diameter of the thread root"),
         )
-        for prop in ["DriveLineDiameter", "CrestDiameter", "RootDiameter"]:
+        obj.addProperty(
+            "App::PropertyFloat",
+            "MaxSpindleSpeed",
+            "Thread Result",
+            translate(
+                "TurnThread",
+                "Highest spindle speed the Z axis can follow at this pitch, rev/min",
+            ),
+        )
+        for prop in [
+            "DriveLineDiameter",
+            "CrestDiameter",
+            "RootDiameter",
+            "MaxSpindleSpeed",
+        ]:
             obj.setEditorMode(prop, 1)  # read-only
 
         obj.ThreadSize = "M12x1.75"
@@ -211,6 +256,9 @@ class ObjectTurnThread(PathOp.ObjectOp):
         obj.InfeedMode = "Constant Area"
         obj.CompoundAngle = 29.5
         obj.SpringPasses = 1
+        obj.ThreadExit = "Auto"
+        obj.ChamferLength = 0.0
+        obj.MaxAxialFeed = 0.0
 
     def opOnChanged(self, obj, prop):
         """opOnChanged(obj, prop) ... keep the derived values in step."""
@@ -260,9 +308,87 @@ class ObjectTurnThread(PathOp.ObjectOp):
         k = abs(root - crest)
         return (driveLine, crest, root, i, k)
 
+    def detectExit(self, obj, root):
+        """detectExit(obj, root) ... 'Into Groove' if the part is relieved at the end of
+        the thread, 'Taper Out' otherwise.
+
+        A thread that ends against full material has to be tapered away at depth,
+        otherwise the tool runs into the shoulder at the bottom of the last pass.
+        When a relief groove is already cut the run-out has somewhere to go."""
+
+        if obj.Internal:
+            # a relieved bore reads the other way round, not worth guessing
+            return "Taper Out"
+
+        zEnd = obj.FinalDepth.Value
+        # sample on the end plane and just past it: a groove usually starts exactly
+        # where the thread stops, and a section taken on the boundary is ambiguous
+        radius = None
+        for z in [zEnd, zEnd - 0.1]:
+            r = self.outerRadiusAt(z)
+            if r is not None:
+                radius = r if radius is None else min(radius, r)
+
+        if radius is None:
+            return "Taper Out"
+
+        if radius <= root / 2.0 + 0.01:
+            return "Into Groove"
+
+        return "Taper Out"
+
+    def outerRadiusAt(self, z):
+        """outerRadiusAt(z) ... largest radius of the part at height z, None if unknown."""
+        try:
+            section = self.model[0].Shape.slice(FreeCAD.Vector(0, 0, 1), z)
+        except Exception:  # noqa: BLE001 - detection must never block the operation
+            return None
+
+        if not section:
+            return None
+
+        radius = 0.0
+        for wire in section:
+            for vertex in wire.Vertexes:
+                radius = max(radius, (vertex.X ** 2 + vertex.Y ** 2) ** 0.5)
+        return radius
+
+    def checkSpindleSpeed(self, obj, pitch):
+        """checkSpindleSpeed(obj, pitch) ... a threading pass feeds at spindle speed times
+        pitch, which is easily above what a small lathe's Z axis can hold.
+
+        MaxAxialFeed comes from the machine configuration (LinuxCNC [AXIS_Z] MAX_VELOCITY)
+        and is stored per job in the setup sheet."""
+
+        maxFeed = obj.MaxAxialFeed.Value  # internal units are mm/s
+        if maxFeed <= 0:
+            obj.MaxSpindleSpeed = 0.0
+            return
+
+        maxSpeed = maxFeed * 60.0 / pitch
+        obj.MaxSpindleSpeed = round(maxSpeed, 1)
+
+        speed = obj.ToolController.SpindleSpeed
+        if speed <= 0:
+            return
+
+        if speed > maxSpeed:
+            raise RuntimeError(
+                translate(
+                    "TurnThread",
+                    "Spindle speed %.0f rev/min needs %.0f mm/min along Z, the axis holds "
+                    "%.0f mm/min. Drop the speed to %.0f rev/min or below.",
+                )
+                % (speed, speed * pitch, maxFeed * 60.0, maxSpeed)
+            )
+
     def opExecute(self, obj):
         """opExecute(obj) ... emit the positioning move and the G76 cycle."""
         Path.Log.track()
+
+        # drop any earlier result: if this run raises, the operation must not be
+        # left holding a stale path that would still reach the post processor
+        obj.Path = Path.Path([])
 
         if not self.applyThreadSize(obj) and obj.ThreadSize != CUSTOM:
             Path.Log.warning(
@@ -302,8 +428,16 @@ class ObjectTurnThread(PathOp.ObjectOp):
         obj.CrestDiameter = crest
         obj.RootDiameter = root
 
+        self.checkSpindleSpeed(obj, pitch)
+
         infeed = 2.0 if obj.InfeedMode == "Constant Area" else 1.0
         springPasses = max(0, obj.SpringPasses)
+
+        exitMode = obj.ThreadExit
+        if exitMode == "Auto":
+            exitMode = self.detectExit(obj, root)
+        taper = EXIT_L.get(exitMode, 0)
+        chamfer = obj.ChamferLength.Value or pitch
 
         label = "%s thread, %s" % (
             obj.ThreadSize,
@@ -315,21 +449,23 @@ class ObjectTurnThread(PathOp.ObjectOp):
         self.commandlist.append(
             Path.Command("G0", {"X": driveLine / 2.0, "Z": zStart})
         )
-        self.commandlist.append(
-            Path.Command(
-                "G76",
-                {
-                    "P": pitch,
-                    "Z": zEnd,
-                    "I": i,
-                    "J": obj.FirstPassDepth.Value,
-                    "K": k,
-                    "R": infeed,
-                    "Q": obj.CompoundAngle.Value,
-                    "H": springPasses,
-                },
-            )
-        )
+        params = {
+            "P": pitch,
+            "Z": zEnd,
+            "I": i,
+            "J": obj.FirstPassDepth.Value,
+            "K": k,
+            "R": infeed,
+            "Q": obj.CompoundAngle.Value,
+            "H": springPasses,
+        }
+
+        # E and L are only meaningful together, and L0 is the G76 default
+        if taper:
+            params["E"] = chamfer
+            params["L"] = taper
+
+        self.commandlist.append(Path.Command("G76", params))
 
     def opSetDefaultValues(self, obj, job):
         """opSetDefaultValues(obj, job) ... start at the stock face, run Length along Z."""
@@ -359,6 +495,9 @@ def SetupProperties():
         "InfeedMode",
         "CompoundAngle",
         "SpringPasses",
+        "ThreadExit",
+        "ChamferLength",
+        "MaxAxialFeed",
     ]
 
 

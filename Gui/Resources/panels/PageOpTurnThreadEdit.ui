@@ -274,6 +274,46 @@
         </property>
        </widget>
       </item>
+      <item row="6" column="0">
+       <widget class="QLabel" name="threadExitLabel">
+        <property name="text">
+         <string>Exit</string>
+        </property>
+       </widget>
+      </item>
+      <item row="6" column="1">
+       <widget class="QComboBox" name="threadExit">
+        <property name="toolTip">
+         <string>How the cycle leaves the thread (G76 L). Auto looks for a relief groove in the model at the end of the thread.</string>
+        </property>
+       </widget>
+      </item>
+      <item row="7" column="0">
+       <widget class="QLabel" name="chamferLengthLabel">
+        <property name="text">
+         <string>Exit taper</string>
+        </property>
+       </widget>
+      </item>
+      <item row="7" column="1">
+       <widget class="QDoubleSpinBox" name="chamferLength">
+        <property name="toolTip">
+         <string>Length of the tapered exit (G76 E). Zero uses the pitch.</string>
+        </property>
+        <property name="suffix">
+         <string> mm</string>
+        </property>
+        <property name="decimals">
+         <number>3</number>
+        </property>
+        <property name="maximum">
+         <double>50.000000000000000</double>
+        </property>
+        <property name="singleStep">
+         <double>0.250000000000000</double>
+        </property>
+       </widget>
+      </item>
       <item row="5" column="1">
        <widget class="QSpinBox" name="springPasses">
         <property name="toolTip">
@@ -315,6 +355,32 @@
       </item>
       <item row="1" column="1">
        <widget class="QComboBox" name="coolantController"/>
+      </item>
+      <item row="2" column="0">
+       <widget class="QLabel" name="maxAxialFeedLabel">
+        <property name="text">
+         <string>Z axis limit</string>
+        </property>
+       </widget>
+      </item>
+      <item row="2" column="1">
+       <widget class="QDoubleSpinBox" name="maxAxialFeed">
+        <property name="toolTip">
+         <string>Fastest feed the Z axis can hold, from the machine configuration. Threading feeds at spindle speed times pitch. Zero disables the check.</string>
+        </property>
+        <property name="suffix">
+         <string> mm/min</string>
+        </property>
+        <property name="decimals">
+         <number>1</number>
+        </property>
+        <property name="maximum">
+         <double>100000.000000000000000</double>
+        </property>
+        <property name="singleStep">
+         <double>10.000000000000000</double>
+        </property>
+       </widget>
       </item>
      </layout>
     </widget>

@@ -366,7 +366,7 @@ def parse(pathobj):
     currLocation = {}
 
     # the order of parameters
-    params = ['X', 'Y', 'Z', 'A', 'B', 'C', 'I', 'J', 'K',
+    params = ['X', 'Y', 'Z', 'A', 'B', 'C', 'I', 'J', 'K', 'E',
               'F', 'S', 'T', 'Q', 'R', 'L', 'H', 'D', 'P']
     firstmove = Path.Command("G0", {"X": -1, "Y": -1, "Z": -1, "F": 0.0})
     currLocation.update(firstmove.Parameters)
@@ -414,7 +414,7 @@ def parse(pathobj):
                 else:
                     outstring.append('F' + format(feed, precision_string))
 
-            elif param in ('T', 'H', 'D', 'S'):
+            elif param in ('T', 'H', 'D', 'S', 'L'):
                 outstring.append(param + str(int(c.Parameters[param])))
 
             else:
