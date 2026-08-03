@@ -21,27 +21,51 @@
      </property>
      <layout class="QFormLayout" name="formThread">
       <item row="0" column="0">
+       <widget class="QLabel" name="threadFormLabel">
+        <property name="text">
+         <string>Form</string>
+        </property>
+       </widget>
+      </item>
+      <item row="0" column="1">
+       <widget class="QComboBox" name="threadForm">
+        <property name="toolTip">
+         <string>Metric threads are cut with the G76 cycle. Taper pipe threads are built from G33 passes, because G76 cannot follow a cone.</string>
+        </property>
+       </widget>
+      </item>
+      <item row="1" column="0">
        <widget class="QLabel" name="threadSizeLabel">
         <property name="text">
          <string>Size</string>
         </property>
        </widget>
       </item>
-      <item row="0" column="1">
+      <item row="1" column="1">
        <widget class="QComboBox" name="threadSize">
         <property name="toolTip">
          <string>Thread designation. Select Custom to enter pitch and diameter by hand.</string>
         </property>
        </widget>
       </item>
-      <item row="1" column="0">
+      <item row="2" column="1">
+       <widget class="QPushButton" name="detectSize">
+        <property name="toolTip">
+         <string>Measure the largest diameter the model reaches over the Z range of this operation and pick the nearest metric size.</string>
+        </property>
+        <property name="text">
+         <string>Take from model</string>
+        </property>
+       </widget>
+      </item>
+      <item row="3" column="0">
        <widget class="QLabel" name="pitchLabel">
         <property name="text">
          <string>Pitch</string>
         </property>
        </widget>
       </item>
-      <item row="1" column="1">
+      <item row="3" column="1">
        <widget class="QDoubleSpinBox" name="pitch">
         <property name="suffix">
          <string> mm</string>
@@ -63,14 +87,14 @@
         </property>
        </widget>
       </item>
-      <item row="2" column="0">
+      <item row="4" column="0">
        <widget class="QLabel" name="majorDiameterLabel">
         <property name="text">
          <string>Major diameter</string>
         </property>
        </widget>
       </item>
-      <item row="2" column="1">
+      <item row="4" column="1">
        <widget class="QDoubleSpinBox" name="majorDiameter">
         <property name="suffix">
          <string> mm</string>
@@ -89,14 +113,14 @@
         </property>
        </widget>
       </item>
-      <item row="3" column="0">
+      <item row="5" column="0">
        <widget class="QLabel" name="threadLengthLabel">
         <property name="text">
          <string>Length</string>
         </property>
        </widget>
       </item>
-      <item row="3" column="1">
+      <item row="5" column="1">
        <widget class="QDoubleSpinBox" name="threadLength">
         <property name="toolTip">
          <string>Length of the thread along Z, measured from the start depth.</string>
@@ -118,7 +142,33 @@
         </property>
        </widget>
       </item>
-      <item row="4" column="1">
+      <item row="6" column="0">
+       <widget class="QLabel" name="taperRatioLabel">
+        <property name="text">
+         <string>Taper</string>
+        </property>
+       </widget>
+      </item>
+      <item row="6" column="1">
+       <widget class="QDoubleSpinBox" name="taperRatio">
+        <property name="toolTip">
+         <string>Taper on diameter per unit of length. Pipe threads are 1:16, that is 0.0625. Ignored for metric threads.</string>
+        </property>
+        <property name="decimals">
+         <number>5</number>
+        </property>
+        <property name="maximum">
+         <double>1.000000000000000</double>
+        </property>
+        <property name="singleStep">
+         <double>0.010000000000000</double>
+        </property>
+        <property name="value">
+         <double>0.062500000000000</double>
+        </property>
+       </widget>
+      </item>
+      <item row="7" column="1">
        <widget class="QCheckBox" name="internalThread">
         <property name="toolTip">
          <string>Cut an internal thread. The tool works outwards from the bore.</string>

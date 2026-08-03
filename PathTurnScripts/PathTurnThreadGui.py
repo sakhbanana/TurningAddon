@@ -55,9 +55,16 @@ class TaskPanelOpPage(PathOpGui.TaskPanelPage):
         """getFields(obj) ... transfer values from the UI to the object."""
         PathLog.track()
 
+        form = self.form.threadForm.currentText()
+        if obj.ThreadForm != form:
+            obj.ThreadForm = form
+
         size = self.form.threadSize.currentText()
-        if obj.ThreadSize != size:
-            obj.ThreadSize = size
+        if size and size in obj.getEnumerationsOfProperty("ThreadSize"):
+            if obj.ThreadSize != size:
+                obj.ThreadSize = size
+
+        obj.TaperRatio = self.form.taperRatio.value()
 
         obj.Pitch = self.form.pitch.value()
         obj.MajorDiameter = self.form.majorDiameter.value()
@@ -92,6 +99,14 @@ class TaskPanelOpPage(PathOpGui.TaskPanelPage):
 
         self.updating = True
 
+        self.form.threadForm.blockSignals(True)
+        self.form.threadForm.clear()
+        self.form.threadForm.addItems(obj.getEnumerationsOfProperty("ThreadForm"))
+        index = self.form.threadForm.findText(obj.ThreadForm)
+        if index >= 0:
+            self.form.threadForm.setCurrentIndex(index)
+        self.form.threadForm.blockSignals(False)
+
         self.form.threadSize.blockSignals(True)
         self.form.threadSize.clear()
         self.form.threadSize.addItems(obj.getEnumerationsOfProperty("ThreadSize"))
@@ -119,6 +134,7 @@ class TaskPanelOpPage(PathOpGui.TaskPanelPage):
         self.form.pitch.setValue(obj.Pitch.Value)
         self.form.majorDiameter.setValue(obj.MajorDiameter.Value)
         self.form.threadLength.setValue(obj.Length.Value)
+        self.form.taperRatio.setValue(obj.TaperRatio)
         self.form.crestAllowance.setValue(obj.CrestAllowance.Value)
         self.form.xClearance.setValue(obj.XClearance.Value)
         self.form.firstPass.setValue(obj.FirstPassDepth.Value)
@@ -140,11 +156,52 @@ class TaskPanelOpPage(PathOpGui.TaskPanelPage):
 
         self.updating = False
 
+    def registerSignalHandlers(self, obj):
+        """registerSignalHandlers(obj) ... the detect button is an action, not a value."""
+        self.form.detectSize.clicked.connect(lambda: self.detectSize(obj))
+
+    def detectSize(self, obj):
+        """detectSize(obj) ... measure the model and preselect the nearest size."""
+        found = obj.Proxy.detectSizeFromModel(obj)
+        if found is None:
+            self.form.summary.setText(
+                FreeCAD.Qt.translate(
+                    "TurnThread", "Nothing measurable in the Z range of this operation"
+                )
+            )
+            return
+
+        designation, measured = found
+        index = self.form.threadSize.findText(designation)
+        if index >= 0:
+            self.form.threadSize.setCurrentIndex(index)
+        self.form.summary.setText(
+            "measured ⌀%.3f in the model, nearest size %s" % (measured, designation)
+        )
+
     def updateTableState(self, obj):
         """updateTableState(obj) ... pitch and diameter are only free for Custom."""
         custom = obj.ThreadSize == PathTurnThread.CUSTOM
+        taper = obj.Proxy.isTaper(obj)
         self.form.pitch.setEnabled(custom)
         self.form.majorDiameter.setEnabled(custom)
+        self.form.taperRatio.setEnabled(taper)
+        # the table of metric sizes is what the measurement is matched against
+        self.form.detectSize.setEnabled(not taper)
+        # these are G76 words, a G33 taper has no use for them.
+        # the infeed mode still applies: it picks the pass schedule
+        for widget in [self.form.compoundAngle, self.form.threadExit,
+                       self.form.chamferLength]:
+            widget.setEnabled(not taper)
+        self.form.compoundAngle.setToolTip(
+            FreeCAD.Qt.translate(
+                "TurnThread", "Taper threads are fed in radially, the compound angle is unused"
+            )
+            if taper
+            else FreeCAD.Qt.translate(
+                "TurnThread", "Angle successive passes are offset along (G76 Q)"
+            )
+        )
         tip = (
             ""
             if custom
@@ -157,21 +214,33 @@ class TaskPanelOpPage(PathOpGui.TaskPanelPage):
 
     def updateSummary(self, obj):
         """updateSummary(obj) ... show the resulting diameters."""
-        try:
-            driveLine, crest, root, _i, k = obj.Proxy.threadGeometry(obj)
-        except Exception:  # noqa: BLE001 - the panel must never block on this
-            self.form.summary.setText("")
-            return
+        pitch = obj.Pitch.Value
 
-        text = "drive line ⌀%.3f    crest ⌀%.3f    root ⌀%.3f    depth %.3f" % (
-            driveLine,
-            crest,
-            root,
-            k,
-        )
+        if obj.Proxy.isTaper(obj):
+            length = obj.StartDepth.Value - obj.FinalDepth.Value
+            crestStart = obj.MajorDiameter.Value - obj.CrestAllowance.Value
+            crestEnd = crestStart + obj.TaperRatio * length
+            height = obj.Proxy.threadHeight(obj, pitch)
+            text = "cone ⌀%.3f at the start to ⌀%.3f at the end    depth %.3f" % (
+                crestStart,
+                crestEnd,
+                height,
+            )
+        else:
+            try:
+                driveLine, crest, root, _i, k = obj.Proxy.threadGeometry(obj)
+            except Exception:  # noqa: BLE001 - the panel must never block on this
+                self.form.summary.setText("")
+                return
+
+            text = "drive line ⌀%.3f    crest ⌀%.3f    root ⌀%.3f    depth %.3f" % (
+                driveLine,
+                crest,
+                root,
+                k,
+            )
 
         maxFeed = obj.MaxAxialFeed.Value
-        pitch = obj.Pitch.Value
         if maxFeed > 0 and pitch > 0:
             maxSpeed = maxFeed * 60.0 / pitch
             needed = obj.ToolController.SpindleSpeed * pitch if obj.ToolController else 0.0
@@ -183,7 +252,9 @@ class TaskPanelOpPage(PathOpGui.TaskPanelPage):
     def getSignalsForUpdate(self, obj):
         """getSignalsForUpdate(obj) ... signals that trigger a recompute."""
         signals = []
+        signals.append(self.form.threadForm.currentIndexChanged)
         signals.append(self.form.threadSize.currentIndexChanged)
+        signals.append(self.form.taperRatio.valueChanged)
         signals.append(self.form.pitch.valueChanged)
         signals.append(self.form.majorDiameter.valueChanged)
         signals.append(self.form.threadLength.valueChanged)
